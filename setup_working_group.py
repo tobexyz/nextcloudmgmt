@@ -177,7 +177,7 @@ def grant_acl_access(group_name, group_folder, subfolder, mask, permisisons):
         </d:propertyupdate>"""
     response = requests.request(
         "PROPPATCH",
-        f"{NEXTCLOUD_URL}/remote.php/dav/files/anchor_user/{group_folder}/{subfolder}",
+        f"{NEXTCLOUD_URL}/remote.php/dav/files/{ANCHOR_USER}/{group_folder}/{subfolder}",
         auth=auth,
         data=xml_body,
         headers=headers
