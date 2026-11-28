@@ -39,6 +39,38 @@ http = requests.Session()
 http.auth = auth
 
 
+def ocs_status(resp):
+    """Return the OCS meta statuscode of a response, or None if there is none."""
+    try:
+        return resp.json().get("ocs", {}).get("meta", {}).get("statuscode")
+    except (ValueError, AttributeError):
+        return None
+
+
+def ocs_ok(resp):
+    """
+    True if an OCS call succeeded.
+    OCS v1 endpoints (ocs/v1.php and the /apps/groupfolders routes) answer
+    HTTP 200 even on errors; the real result is in ocs.meta.statuscode
+    (100 = ok for v1, 200 = ok for v2).
+    """
+    if resp.status_code != 200:
+        return False
+    code = ocs_status(resp)
+    return code is None or code in (100, 200)
+
+
+def ocs_error(resp):
+    """Short error description of a failed OCS call."""
+    try:
+        meta = resp.json().get("ocs", {}).get("meta", {})
+        if meta.get("statuscode") is not None:
+            return f"HTTP {resp.status_code}, OCS {meta.get('statuscode')}: {meta.get('message', '')}"
+    except (ValueError, AttributeError):
+        pass
+    return f"HTTP {resp.status_code}: {resp.text}"
+
+
 
 
 def sleep():
@@ -87,8 +119,8 @@ def ensure_all_members_group():
         auth=auth, headers=ocs_headers
     )
     
-    if resp.status_code != 200:
-        print(f"❌ Failed to list groups: {resp.text}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to list groups: {ocs_error(resp)}")
         return False
     
     groups = resp.json().get('ocs', {}).get('data', {}).get('groups', [])
@@ -103,20 +135,20 @@ def ensure_all_members_group():
         auth=auth, headers=ocs_headers, data={"groupid": ALL_MEMBERS_GROUP}
     )
     
-    if resp.status_code == 200:
+    if ocs_ok(resp):
         print(f"✅ Created group '{ALL_MEMBERS_GROUP}'")
         # Add anchor user to the group
         resp = http.post(
             f"{NEXTCLOUD_URL}/ocs/v1.php/cloud/users/{ANCHOR_USER}/groups",
             auth=auth, headers=ocs_headers, data={"groupid": ALL_MEMBERS_GROUP}
         )
-        if resp.status_code == 200:
+        if ocs_ok(resp):
             print(f"✅ Added anchor_user to '{ALL_MEMBERS_GROUP}'")
         else:
-            print(f"⚠️  Could not add anchor_user to '{ALL_MEMBERS_GROUP}': {resp.text}")
+            print(f"⚠️  Could not add anchor_user to '{ALL_MEMBERS_GROUP}': {ocs_error(resp)}")
         return True
     else:
-        print(f"❌ Failed to create group '{ALL_MEMBERS_GROUP}': {resp.text}")
+        print(f"❌ Failed to create group '{ALL_MEMBERS_GROUP}': {ocs_error(resp)}")
         return False
 
 
@@ -204,10 +236,9 @@ def create_group_folder(group_name):
         auth=auth, headers=ocs_headers, data={"mountpoint": folder_name}
     )
 
-    if folder_req.status_code != 200:
+    if not ocs_ok(folder_req):
         print("❌ Error: Could not create group folder.")
-        print(f"❌ API Error: Status {folder_req.status_code}")
-        print(f"❌ Response: {folder_req.text}") 
+        print(f"❌ API Error: {ocs_error(folder_req)}")
         return False
     print(f"   -> Folder req: {folder_req.json()}")
     folder_id = folder_req.json()['ocs']['data']['id']
@@ -223,15 +254,15 @@ def create_group_folder(group_name):
         data={"quota": quota_bytes},
         timeout=10
     )
-    if resp.status_code != 200:
-        print(f"❌ Failed to create quota: {resp.text}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to create quota: {ocs_error(resp)}")
         return False
     sleep()
     # 1. Enable ACL support
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/acl",
               auth=auth, headers=ocs_headers, data={"acl": "1"})
-    if resp.status_code != 200:
-        print(f"❌ Failed to enable acl: {resp.text}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to enable acl: {ocs_error(resp)}")
         return False
     # Set Permissions (31 = All permissions, 1 = Read only)
     # give anchor_user permission to the groupfolder!!
@@ -239,13 +270,13 @@ def create_group_folder(group_name):
     print("Add Admin group to groupfolder")   
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups",
                   auth=auth, headers=ocs_headers, data={"group": ADMIN_GROUP})
-    if resp.status_code != 200:
-        print(f"❌ Failed to create premisson to group admin on groupfolder: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to create premisson to group admin on groupfolder: {ocs_error(resp)}")
         return False
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups/{ADMIN_GROUP}",
                   auth=auth, headers=ocs_headers, data={"permissions": 31})
-    if resp.status_code != 200:
-        print(f"❌ Failed to set premisson on groupfolder: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to set premisson on groupfolder: {ocs_error(resp)}")
         return False
     print("✅ Successfully added Admin group to groupfolder")   
     # Set Permissions (31 = All permissions, 1 = Read only)
@@ -254,14 +285,14 @@ def create_group_folder(group_name):
     print(f"Add group {group_name} to groupfolder")   
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups",
                   auth=auth, headers=ocs_headers, data={"group": group_name})
-    if resp.status_code != 200:
-        print(f"❌ Failed to create premisson to group admin on groupfolder: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to create premisson to group admin on groupfolder: {ocs_error(resp)}")
         return False
     
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups/{group_name}",
                   auth=auth, headers=ocs_headers, data={"permissions": 31}) 
-    if resp.status_code != 200:
-        print(f"❌ Failed to set premisson on groupfolder: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to set premisson on groupfolder: {ocs_error(resp)}")
         return False
     print(f"✅ Successfully added group {group_name} to groupfolder")   
 
@@ -278,14 +309,14 @@ def create_group_folder(group_name):
     print(f"Add {ANCHOR_GROUP} to groupfolder")   
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups",
                   auth=auth, headers=ocs_headers, data={"group": ANCHOR_GROUP})
-    if resp.status_code != 200:
-        print(f"❌ Failed to add {ANCHOR_GROUP} to groupfolder: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to add {ANCHOR_GROUP} to groupfolder: {ocs_error(resp)}")
         return False
     
     resp = http.post(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups/{ANCHOR_GROUP}",
                   auth=auth, headers=ocs_headers, data={"permissions": 31}) 
-    if resp.status_code != 200:
-        print(f"❌ Failed to set permissions on groupfolder for {ANCHOR_GROUP}: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to set permissions on groupfolder for {ANCHOR_GROUP}: {ocs_error(resp)}")
         return False
     print(f"✅ Successfully added {ANCHOR_GROUP} to groupfolder")   
 
@@ -343,8 +374,8 @@ def create_group_folder(group_name):
     print("Remove Admin group from groupfolder")   
     resp = http.delete(f"{NEXTCLOUD_URL}/apps/groupfolders/folders/{folder_id}/groups/{ADMIN_GROUP}",
                   auth=auth, headers=ocs_headers)
-    if resp.status_code != 200:
-        print(f"❌ Failed to remove admin group from groupfolder: {resp.text} code: {resp.status_code}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to remove admin group from groupfolder: {ocs_error(resp)}")
         return False
     print(f"✅ Successfully removed admin group from groupfolder")   
 
@@ -434,8 +465,8 @@ def check_collectives_app():
         auth=auth, headers=ocs_headers
     )
     
-    if resp.status_code != 200:
-        print(f"❌ Failed to list enabled apps: {resp.text}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to list enabled apps: {ocs_error(resp)}")
         return False
     
     apps = resp.json().get('ocs', {}).get('data', {}).get('apps', [])
@@ -590,11 +621,14 @@ def create_group(group_name):
         auth=auth, headers=ocs_headers, data={"groupid": group_name}
     )
 
-    if response.status_code == 200:
+    if ocs_ok(response):
         print(f"✅ Group created: {group_name}")
+    elif response.status_code == 200 and ocs_status(response) == 102:
+        # OCS v1: 102 = group already exists
+        print(f"ℹ️  Group '{group_name}' already exists")
     else:
-        print("❌ Error: Could not create group folder.")
-        print(f"❌ API Error: Status {response.status_code}")
+        print("❌ Error: Could not create group.")
+        print(f"❌ API Error: {ocs_error(response)}")
         return False
     sleep()
     # 2. Add Anchor User to the new group (Safety net)
@@ -603,11 +637,11 @@ def create_group(group_name):
         f"{NEXTCLOUD_URL}/ocs/v1.php/cloud/users/{ANCHOR_USER}/groups",
         auth=auth, headers=ocs_headers, data={"groupid": group_name}
     )
-    if response.status_code == 200:
+    if ocs_ok(response):
         print(f"✅ Added anchor_user to the group")
     else:
         print("❌ Error: Could not add anchor user to the group.")
-        print(f"❌ API Error: Status {response.status_code}")
+        print(f"❌ API Error: {ocs_error(response)}")
         return False
     return True
 

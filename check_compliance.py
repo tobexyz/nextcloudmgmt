@@ -188,6 +188,19 @@ def ocs_fetch(path, params=None):
         return None, {"reason": f"HTTP {resp.status_code}", "status": resp.status_code}
 
 
+def ocs_data(payload):
+    """Return ocs.data of an OCS JSON response, raising if ocs.meta reports an error.
+
+    The /apps/groupfolders routes use OCS v1 semantics: errors come back
+    with HTTP 200 and only ocs.meta.statuscode tells them apart.
+    """
+    ocs = payload.get("ocs", {})
+    code = ocs.get("meta", {}).get("statuscode")
+    if code is not None and code not in (100, 200):
+        raise RuntimeError(f"OCS status {code}: {ocs['meta'].get('message', '')}")
+    return ocs.get("data", {})
+
+
 def ocs_get(path, params=None):
     """Make OCS API GET request, return the JSON or None on failure."""
     data, _ = ocs_fetch(path, params)
@@ -292,7 +305,7 @@ def enrich_expected_from_server(expected):
             auth=auth, headers={"OCS-APIRequest": "true", "Accept": "application/json"}, timeout=30
         )
         resp.raise_for_status()
-        folders_data = resp.json().get("ocs", {}).get("data", {})
+        folders_data = ocs_data(resp.json())
         if isinstance(folders_data, dict):
             folders_data = list(folders_data.values())
     except Exception as e:
@@ -346,7 +359,7 @@ def fetch_actual_state(expected):
             auth=auth, headers={"OCS-APIRequest": "true", "Accept": "application/json"}, timeout=30
         )
         resp.raise_for_status()
-        folders_data = resp.json().get("ocs", {}).get("data", {})
+        folders_data = ocs_data(resp.json())
     except Exception as e:
         print(f"  Warning: Failed to fetch group folders: {e}")
         add_unverified(actual, "group_folder", "*", "group_folders", "", f"listing group folders failed: {e}")

@@ -162,3 +162,20 @@ def test_fetch_records_failed_share_request(monkeypatch):
     assert ("calendars", "") in components
     # Collectives app answered 404: treated as not installed, not as unverified
     assert actual["collectives"] == {}
+
+
+def test_groupfolders_ocs_error_with_http_200_is_unverified(monkeypatch):
+    error = {"ocs": {"meta": {"status": "failure", "statuscode": 997, "message": "Unauthorised"}, "data": []}}
+    monkeypatch.setattr(cc.requests, "get", lambda url, **k: _Resp(200, error))
+
+    class _NoCalendars:
+        def __init__(self, *a, **k):
+            raise RuntimeError("no caldav in tests")
+
+    monkeypatch.setattr(cc.caldav, "DAVClient", _NoCalendars)
+    expected = {"group_folders": {"GroupA": {}}, "calendars": {}, "collectives": {}}
+
+    actual = cc.fetch_actual_state(expected)
+
+    assert actual["group_folders"] is None
+    assert ("group_folders", "") in {(u["component"], u["path"]) for u in actual["unverified"]}
