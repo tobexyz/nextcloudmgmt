@@ -165,22 +165,54 @@ def build_expected_state(config):
     return expected
 
 
-def ocs_get(path, params=None):
-    """Make OCS API GET request."""
+def ocs_fetch(path, params=None):
+    """Make OCS API GET request.
+
+    Returns (json, None) on success and (None, error) on failure, where
+    error is a dict with a human readable "reason" and the HTTP "status"
+    (None if the request did not get a response).
+    """
     url = f"{NC_URL}/ocs/v2.php/{path.lstrip('/')}"
     try:
         resp = requests.get(url, auth=HTTPBasicAuth(NC_ANCHOR_USER, NC_ANCHOR_APP_PW),
                            headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                            params=params, timeout=30)
-        resp.raise_for_status()
-        return resp.json()
     except Exception as e:
         print(f"  Warning: OCS request failed for {path}: {e}")
-        return None
+        return None, {"reason": f"request failed: {e}", "status": None}
+    try:
+        resp.raise_for_status()
+        return resp.json(), None
+    except Exception as e:
+        print(f"  Warning: OCS request failed for {path}: {e}")
+        return None, {"reason": f"HTTP {resp.status_code}", "status": resp.status_code}
+
+
+def ocs_get(path, params=None):
+    """Make OCS API GET request, return the JSON or None on failure."""
+    data, _ = ocs_fetch(path, params)
+    return data
+
+
+def add_unverified(actual, category, resource, component, path, reason):
+    """Record a part of the server state that could not be fetched.
+
+    Such parts are reported as "could not verify" instead of being treated
+    as empty, which would hide violations (an unreadable share list looks
+    exactly like a folder without shares).
+    """
+    print(f"  Could not verify {category} '{resource}' {component} {path}: {reason}".rstrip())
+    actual.setdefault("unverified", []).append({
+        "category": category,
+        "resource": resource,
+        "component": component,
+        "path": path,
+        "reason": reason,
+    })
 
 
 def propfind_acl(webdav_path):
-    """Make PROPFIND request to fetch ACLs, return parsed ACL list."""
+    """Make PROPFIND request to fetch ACLs, return parsed ACL list (None on failure)."""
     url = f"{NC_URL}/remote.php/dav/files/{NC_ANCHOR_USER}/{webdav_path.lstrip('/')}"
     headers = {"Depth": "0", "Content-Type": "application/xml"}
     body = """<?xml version="1.0" encoding="utf-8"?>
@@ -212,11 +244,11 @@ def propfind_acl(webdav_path):
         return acls
     except Exception as e:
         print(f"  Warning: PROPFIND failed for {webdav_path}: {e}")
-        return []
+        return None
 
 
 def discover_subfolders(folder_name):
-    """Discover all subfolders of a group folder via PROPFIND Depth:infinity."""
+    """Discover all subfolders of a group folder via PROPFIND Depth:infinity (None on failure)."""
     url = f"{NC_URL}/remote.php/dav/files/{NC_ANCHOR_USER}/{folder_name}"
     headers = {"Depth": "infinity", "Content-Type": "application/xml"}
     body = """<?xml version="1.0" encoding="utf-8"?>
@@ -248,7 +280,7 @@ def discover_subfolders(folder_name):
         return subfolders
     except Exception as e:
         print(f"    Warning: Could not discover subfolders for {folder_name}: {e}")
-        return set()
+        return None
 
 
 def enrich_expected_from_server(expected):
@@ -317,6 +349,8 @@ def fetch_actual_state(expected):
         folders_data = resp.json().get("ocs", {}).get("data", {})
     except Exception as e:
         print(f"  Warning: Failed to fetch group folders: {e}")
+        add_unverified(actual, "group_folder", "*", "group_folders", "", f"listing group folders failed: {e}")
+        actual["group_folders"] = None
         folders_data = {}
 
     # Normalize to list (API returns dict keyed by folder ID)
@@ -326,7 +360,8 @@ def fetch_actual_state(expected):
     # Build name -> id map
     name_to_id = {f["mount_point"]: f["id"] for f in folders_data}
 
-    for name, expected_gf in expected.get("group_folders", {}).items():
+    expected_folders = expected.get("group_folders", {}) if actual["group_folders"] is not None else {}
+    for name, expected_gf in expected_folders.items():
         print(f"  Fetching group folder: {name}...")
         time.sleep(0.1)
 
@@ -347,10 +382,16 @@ def fetch_actual_state(expected):
 
         # Fetch root ACL
         root_acl = propfind_acl(name)
+        if root_acl is None:
+            add_unverified(actual, "group_folder", name, "root_acl", "", "reading ACLs failed")
 
         # Discover all subfolders via PROPFIND Depth:1 recursively
         known_subfolders = set(expected_gf.get("subfolders", {}).keys())
         discovered_subfolders = discover_subfolders(name)
+        if discovered_subfolders is None:
+            add_unverified(actual, "group_folder", name, "subfolders", "",
+                           "listing subfolders failed, subfolders not in the config were not checked")
+            discovered_subfolders = set()
         all_subfolders = known_subfolders | discovered_subfolders
 
         subfolders = {}
@@ -360,6 +401,8 @@ def fetch_actual_state(expected):
 
             # Fetch ACL for subfolder
             subfolder_acl = propfind_acl(f"{name}/{subfolder_name}")
+            if subfolder_acl is None:
+                add_unverified(actual, "group_folder", name, "subfolder_acl", subfolder_name, "reading ACLs failed")
 
             # Fetch shares for subfolder
             shares = []
@@ -385,6 +428,8 @@ def fetch_actual_state(expected):
                     shares.append(share_entry)
             except Exception as e:
                 print(f"    Warning: Failed to fetch shares for {subfolder_name}: {e}")
+                add_unverified(actual, "group_folder", name, "share", subfolder_name, f"reading shares failed: {e}")
+                shares = None
 
             subfolders[subfolder_name] = {
                 "acl": subfolder_acl,
@@ -405,6 +450,8 @@ def fetch_actual_state(expected):
         calendars = principal.calendars()
     except Exception as e:
         print(f"  Warning: Failed to fetch calendars: {e}")
+        add_unverified(actual, "calendar", "*", "calendars", "", f"listing calendars failed: {e}")
+        actual["calendars"] = None
         calendars = []
 
     expected_calendars = expected.get("calendars", {})
@@ -432,6 +479,8 @@ def fetch_actual_state(expected):
                 headers={"Content-Type": "application/xml", "Depth": "0"},
                 data=propfind_xml, timeout=30
             )
+            if resp.status_code != 207:
+                raise RuntimeError(f"PROPFIND returned HTTP {resp.status_code}")
             ns = {"d": "DAV:", "o": "http://owncloud.org/ns", "cs": "http://calendarserver.org/ns/"}
             root = ET.fromstring(resp.text)
             for user in root.findall(".//o:invite/o:user", ns):
@@ -445,15 +494,24 @@ def fetch_actual_state(expected):
                 shares.append({"group": group_name, "writable": writable})
         except Exception as e:
             print(f"    Warning: Failed to fetch invites for {cal_name}: {e}")
+            add_unverified(actual, "calendar", matched_group, "calendar_share", "", f"reading calendar shares failed: {e}")
+            shares = None
 
         actual["calendars"][matched_group] = {"shares": shares}
 
     # 3. Fetch collective/circle membership
     print("Fetching collectives...")
-    collectives = ocs_get("/apps/collectives/api/v1.0/collectives")
+    collectives, error = ocs_fetch("/apps/collectives/api/v1.0/collectives")
     if collectives and "ocs" in collectives and "data" in collectives["ocs"]:
         circles_data = collectives["ocs"]["data"]
+    elif error and error["status"] == 404:
+        # Collectives app not installed/enabled: skip collective checks
+        print("  Collectives app not available, skipping collective checks")
+        circles_data = []
     else:
+        reason = error["reason"] if error else "unexpected response"
+        add_unverified(actual, "collective", "*", "collectives", "", f"listing collectives failed: {reason}")
+        actual["collectives"] = None
         circles_data = []
 
     expected_collectives = expected.get("collectives", {})
@@ -471,10 +529,12 @@ def fetch_actual_state(expected):
         # not the circle id, so only use the circle id fields.
         circle_id = coll.get("circleId") or coll.get("circle_id")
         if not circle_id:
+            add_unverified(actual, "collective", matched_group, "collective_member", "", "collective has no circle id")
+            actual["collectives"][matched_group] = {"members": None}
             continue
 
         members = []
-        members_data = ocs_get(f"/apps/circles/circles/{circle_id}/members")
+        members_data, error = ocs_fetch(f"/apps/circles/circles/{circle_id}/members")
         if members_data and "ocs" in members_data and "data" in members_data["ocs"]:
             for m in members_data["ocs"]["data"]:
                 members.append({
@@ -482,6 +542,10 @@ def fetch_actual_state(expected):
                     "type": m.get("type"),
                     "level": m.get("level")
                 })
+        else:
+            reason = error["reason"] if error else "unexpected response"
+            add_unverified(actual, "collective", matched_group, "collective_member", "", f"reading members failed: {reason}")
+            members = None
 
         actual["collectives"][matched_group] = {"members": members}
 
@@ -492,9 +556,11 @@ def diff_states(expected, actual):
     """Compare expected vs actual state and return a list of findings."""
     findings = []
 
+    unverified = unverified_findings(actual or {})
+
     # Handle server unreachable case
     if not actual or not actual.get("group_folders") and not actual.get("calendars") and not actual.get("collectives"):
-        return [{
+        return unverified + [{
             "category": "error",
             "resource": "server",
             "component": "connection",
@@ -506,8 +572,9 @@ def diff_states(expected, actual):
             "severity": "violation"
         }]
 
-    # Group folders
-    for group_name, expected_gf in expected.get("group_folders", {}).items():
+    # Group folders (None: the folder list could not be read, see unverified)
+    expected_folders = expected.get("group_folders", {}) if actual.get("group_folders") is not None else {}
+    for group_name, expected_gf in expected_folders.items():
         actual_gf = actual.get("group_folders", {}).get(group_name, {})
 
         # Membership
@@ -575,6 +642,9 @@ def diff_states(expected, actual):
         # Root ACL
         expected_root_acl = expected_gf.get("root_acl", [])
         actual_root_acl = actual_gf.get("root_acl", [])
+        if actual_root_acl is None:
+            expected_root_acl = []  # could not be read, reported as unverified
+            actual_root_acl = []
         actual_root_map = {a["group"]: a for a in actual_root_acl}
 
         for exp_acl in expected_root_acl:
@@ -612,6 +682,9 @@ def diff_states(expected, actual):
             actual_sub = actual_gf.get("subfolders", {}).get(path, {})
             expected_acl = expected_sub.get("acl", [])
             actual_acl = actual_sub.get("acl", [])
+            if actual_acl is None:
+                expected_acl = []  # could not be read, reported as unverified
+                actual_acl = []
             actual_acl_map = {a["group"]: a for a in actual_acl if a.get("type", "group") == "group"}
 
             # Expected ACL entries
@@ -667,6 +740,9 @@ def diff_states(expected, actual):
             # Shares
             expected_shares = expected_sub.get("shares", [])
             actual_shares = actual_sub.get("shares", [])
+            if actual_shares is None:
+                expected_shares = []  # could not be read, reported as unverified
+                actual_shares = []
 
             for exp_share in expected_shares:
                 key = (exp_share["share_with"], exp_share["share_type"])
@@ -778,8 +854,8 @@ def diff_states(expected, actual):
         for path, actual_sub in actual_subfolders.items():
             if path in expected_gf.get("subfolders", {}):
                 continue  # already checked above
-            actual_acl = actual_sub.get("acl", [])
-            actual_shares = actual_sub.get("shares", [])
+            actual_acl = actual_sub.get("acl") or []
+            actual_shares = actual_sub.get("shares") or []
 
             # User ACLs
             for act_acl in actual_acl:
@@ -840,11 +916,14 @@ def diff_states(expected, actual):
                             "severity": "warning"
                         })
 
-    # Calendars
-    for cal_name, expected_cal in expected.get("calendars", {}).items():
+    # Calendars (None: calendars could not be listed, see unverified)
+    expected_calendars = expected.get("calendars", {}) if actual.get("calendars") is not None else {}
+    for cal_name, expected_cal in expected_calendars.items():
         actual_cal = actual.get("calendars", {}).get(cal_name, {})
         expected_shares = expected_cal.get("shares", [])
         actual_shares = actual_cal.get("shares", [])
+        if actual_shares is None:
+            continue  # could not be read, reported as unverified
 
         for exp_share in expected_shares:
             group = exp_share["group"]
@@ -897,6 +976,8 @@ def diff_states(expected, actual):
             actual_coll = actual.get("collectives", {}).get(coll_name, {})
             expected_members = expected_coll.get("members", [])
             actual_members = actual_coll.get("members", [])
+            if actual_members is None:
+                continue  # could not be read, reported as unverified
 
             for exp_mem in expected_members:
                 group = exp_mem["group"]
@@ -943,7 +1024,40 @@ def diff_states(expected, actual):
                         "severity": "warning"
                     })
 
-    return findings
+    return findings + unverified
+
+
+def unverified_findings(actual):
+    """Turn parts of the state that could not be fetched into findings."""
+    return [{
+        "category": "unverified",
+        "resource": u["resource"],
+        "component": u["component"],
+        "path": u["path"],
+        "group": "N/A",
+        "expected": f"{u['category']} state readable",
+        "actual": u["reason"],
+        "status": "UNVERIFIED",
+        "severity": "unverified"
+    } for u in actual.get("unverified", [])]
+
+
+def count_findings(findings):
+    """Return (violations, warnings, unverified) counts."""
+    violations = sum(1 for f in findings if f.get("severity") == "violation" or f.get("status") == "ERROR")
+    warnings = sum(1 for f in findings if f.get("severity") == "warning")
+    unverified = sum(1 for f in findings if f.get("status") == "UNVERIFIED")
+    return violations, warnings, unverified
+
+
+def exit_code(findings):
+    """0 = compliant, 1 = violations found, 2 = no violations but some state could not be verified."""
+    violations, _, unverified = count_findings(findings)
+    if violations:
+        return 1
+    if unverified:
+        return 2
+    return 0
 
 
 def generate_report(findings, configs_used):
@@ -952,19 +1066,18 @@ def generate_report(findings, configs_used):
         return "# Rights Compliance Report\n\n**Status:** PASS | **Generated:** N/A | **Configs:** N/A\n\nNo findings."
 
     # Count by status
-    counts = {"OK": 0, "DRIFT": 0, "MISSING": 0, "EXCESS": 0, "ERROR": 0}
-    violations = 0
-    warnings = 0
+    counts = {"OK": 0, "DRIFT": 0, "MISSING": 0, "EXCESS": 0, "ERROR": 0, "UNVERIFIED": 0}
     for f in findings:
         status = f.get("status", "OK")
-        severity = f.get("severity", "ok")
         counts[status] = counts.get(status, 0) + 1
-        if severity == "violation" or status == "ERROR":
-            violations += 1
-        elif severity == "warning":
-            warnings += 1
+    violations, warnings, unverified = count_findings(findings)
 
-    status = "FAIL" if violations > 0 else "PASS"
+    if violations > 0:
+        status = "FAIL"
+    elif unverified > 0:
+        status = "INCOMPLETE"
+    else:
+        status = "PASS"
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     config_names = ", ".join(os.path.basename(c) for c in configs_used)
 
@@ -983,8 +1096,21 @@ def generate_report(findings, configs_used):
         f"| EXCESS | {counts.get('EXCESS', 0)} |",
         f"| **Violations** | **{violations}** |",
         f"| Warnings | {warnings} |",
+        f"| **Could not verify** | **{unverified}** |",
         f"",
     ]
+
+    unverified_finds = [f for f in findings if f.get("status") == "UNVERIFIED"]
+    if unverified_finds:
+        lines.append("### Could not verify")
+        lines.append("")
+        lines.append("These parts could not be read from the server, so their compliance is unknown.")
+        lines.append("")
+        lines.append("| Resource | Component | Path | Reason |")
+        lines.append("|----------|-----------|------|--------|")
+        for f in unverified_finds:
+            lines.append(f"| {f['resource']} | {f['component']} | {f['path']} | {f['actual']} |")
+        lines.append("")
 
     # Group findings by category and resource
     by_category = {}
@@ -1187,16 +1313,15 @@ def main():
         f.write(report)
     print(f"Markdown report saved to {md_path}")
 
-    # Count violations and warnings
-    violations = sum(1 for f in findings if f.get("severity") == "violation" or f.get("status") == "ERROR")
-    warnings = sum(1 for f in findings if f.get("severity") == "warning")
+    # Count violations, warnings and parts that could not be verified
+    violations, warnings, unverified = count_findings(findings)
 
-    print(f"\nSummary: {violations} violation(s), {warnings} warning(s)")
+    print(f"\nSummary: {violations} violation(s), {warnings} warning(s), {unverified} could not be verified")
 
     if args.upload:
         upload_report(report)
 
-    sys.exit(1 if violations > 0 else 0)
+    sys.exit(exit_code(findings))
 
 
 if __name__ == "__main__":

@@ -242,7 +242,7 @@ python3 check_compliance.py permissions.yaml --upload
 
 - **Markdown report** — saved to `reports/` and optionally uploaded to Nextcloud (viewable in Text app)
 - **JSON report** — saved to `reports/` for machine processing
-- **Exit code** — 0 if no violations, 1 if violations found (useful for cron alerting)
+- **Exit code** — 0 if compliant, 1 if violations found, 2 if there are no violations but some parts could not be verified (useful for cron alerting)
 
 ### Finding Types
 
@@ -252,6 +252,7 @@ python3 check_compliance.py permissions.yaml --upload
 | DRIFT | Permission exists but differs from expected | violation (more permissive) or warning (less) |
 | MISSING | Expected permission not found on server | warning |
 | EXCESS | Permission exists but not in any config | violation (write/full) or warning (read) |
+| UNVERIFIED | Could not read this part from the server (API call failed), so its compliance is unknown. The report status is then INCOMPLETE instead of PASS | unverified |
 
 ### Periodic Execution
 
