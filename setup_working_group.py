@@ -718,7 +718,11 @@ def run_group_setup(group_name):
 
 
 if __name__ == "__main__":
-    group_name = input("Enter name for new group (e.g., AK_Strategy): ").strip()
+    # The group name can be passed as argument (used by nextcloud_tool.py) or typed in.
+    if len(sys.argv) > 1:
+        group_name = sys.argv[1].strip()
+    else:
+        group_name = input("Enter name for new group (e.g., AK_Strategy): ").strip()
     if group_name:
         if run_group_setup(group_name):
             print(f"\n✨ Success! Group '{group_name}' is technically ready.")

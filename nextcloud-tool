@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts the guided menu. On the first start it prepares a private Python
+# environment (folder "venv") with everything the toolkit needs.
+cd "$(dirname "$0")" || exit 1
+
+if [ ! -x venv/bin/python ]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Python 3 is missing. Please install it (https://www.python.org/downloads/) and try again."
+        exit 1
+    fi
+    echo "First start: preparing the toolkit, this takes a minute ..."
+    python3 -m venv venv || { echo "Could not prepare the toolkit (python3 -m venv failed)."; exit 1; }
+    venv/bin/python -m pip install --quiet --upgrade pip
+    venv/bin/python -m pip install --quiet -r requirements.txt || { rm -rf venv; echo "Could not install the required packages. Check the internet connection and try again."; exit 1; }
+fi
+
+exec venv/bin/python nextcloud_tool.py "$@"

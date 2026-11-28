@@ -25,6 +25,7 @@ The toolkit implements a permission structure that:
 | `generate_group_report.py` | Per-group report: members, storage vs. quota, last activity, inactive groups | 🧪 New |
 | `save_serverinfo.py` | Daily cron job — fetches Nextcloud serverinfo API and stores JSON to WebDAV | ✅ Active |
 | `collectives_backup.py` | Backs up WG collectives (wikis) to prevent data loss | ✅ Active |
+| `nextcloud-tool` / `nextcloud-tool.bat` | Guided menu for everyday use, no command line knowledge needed (English/German) | 🧪 New |
 | `prepare.sh` | Environment setup script for dependencies | ✅ Active |
 
 ## Technology Stack
@@ -32,6 +33,48 @@ The toolkit implements a permission structure that:
 - **Language**: Python 3
 - **APIs**: Nextcloud OCS API, WebDAV, CalDAV
 - **Dependencies**: requests, caldav, webdavclient3, pyyaml
+
+## Quick Start: the guided menu
+
+For people who do not work with command lines every day. Everything below
+("Getting Started" for scripts and cron jobs) is optional for them.
+
+1. Install Python 3 (https://www.python.org/downloads/) if it is not there yet.
+2. Start the tool:
+   - Linux/macOS: open a terminal in this folder and type `./nextcloud-tool`
+   - Windows: double-click `nextcloud-tool.bat`
+
+   The first start prepares everything it needs (takes a minute).
+3. The tool asks for the language, the address of your Nextcloud, the admin
+   user and an app password (Nextcloud: Settings > Security > Devices &
+   sessions), and tests the connection right away. It says in plain words what
+   is wrong, e.g. a wrong address or password, or a missing Nextcloud app.
+4. Pick what you want to do from the menu:
+
+   ```
+     1  Create a new working group
+     2  Apply folder rights from a rights file
+     3  Check whether all rights are correct
+     4  Report: groups, members and storage
+     5  Report: usage of the whole Nextcloud
+     6  Back up the wikis (Collectives)
+     7  Settings and connection test
+     0  Exit
+   ```
+
+   Before anything is changed in Nextcloud, the tool lists in plain words what
+   it will do and asks for confirmation. Reports open in the web browser; the
+   rights check also gets a readable page with problems first.
+
+The answers are stored in `local/settings.yaml` (git-ignored, readable only by
+you). It replaces `.envrc` for the menu; when that file does not exist yet,
+values from existing `NC_*` environment variables are offered as suggestions.
+Rights files are read from `local/configs/` (changeable in the settings); the
+menu can copy the example file there for you.
+
+The code lives in `toolkit/` (settings, connection test, plain-language texts)
+and only calls the existing scripts, so cron jobs and direct script calls keep
+working as before.
 
 ## Getting Started
 
@@ -60,7 +103,7 @@ Copy `envrc.example` to `.envrc` and configure:
 
 #### Create Working Group
 ```bash
-./setup_working_group.py <group_name>
+./setup_working_group.py <group_name>   # without a name it asks for one
 ```
 
 #### Set Folder Permissions
