@@ -407,16 +407,14 @@ def fetch_actual_state(expected):
         print(f"  Warning: Failed to fetch calendars: {e}")
         calendars = []
 
+    expected_calendars = expected.get("calendars", {})
     for cal in calendars:
         cal_name = cal.get_display_name()
-        # Check if calendar matches any expected group folder name
-        matched_group = None
-        for expected_name in expected.get("calendars", {}):
-            if expected_name in cal_name:
-                matched_group = expected_name
-                break
-        if not matched_group:
+        # The calendar is created with the group name as display name.
+        # Exact match only: a substring match would let "AK" pick up "AK_Strategy".
+        if cal_name not in expected_calendars:
             continue
+        matched_group = cal_name
 
         print(f"  Fetching calendar shares: {cal_name}...")
         time.sleep(0.1)
@@ -458,21 +456,20 @@ def fetch_actual_state(expected):
     else:
         circles_data = []
 
+    expected_collectives = expected.get("collectives", {})
     for coll in circles_data:
         coll_name = coll.get("name") or coll.get("title", "")
-        matched_group = None
-        for expected_name in expected.get("collectives", {}):
-            if expected_name in coll_name:
-                matched_group = expected_name
-                break
-        if not matched_group:
+        # Exact match only (see calendars above)
+        if coll_name not in expected_collectives:
             continue
+        matched_group = coll_name
 
         print(f"  Fetching collective members: {coll_name}...")
         time.sleep(0.1)
 
-        # Get circle ID
-        circle_id = coll.get("id") or coll.get("circle_id")
+        # Members live in the collective's circle. "id" is the collective id,
+        # not the circle id, so only use the circle id fields.
+        circle_id = coll.get("circleId") or coll.get("circle_id")
         if not circle_id:
             continue
 
