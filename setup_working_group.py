@@ -87,7 +87,12 @@ def confirm_password():
     The 2FA code is not needed for this step.
     """
     print(f"🔐 Password confirmation required for user '{ANCHOR_USER}'.")
-    password = getpass.getpass("Password (not the app password): ")
+    if os.getenv("NC_CONFIRM_PASSWORD_STDIN") == "1":
+        # Used by the web page of nextcloud_tool.py: the password comes through a pipe,
+        # never through an environment variable or the command line.
+        password = sys.stdin.readline().rstrip("\r\n")
+    else:
+        password = getpass.getpass("Password (not the app password): ")
     if not password:
         print("❌ No password entered.")
         return False

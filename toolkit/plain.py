@@ -181,7 +181,7 @@ h1 {{ font-size:1.6rem; margin:0 0 4px; }}
 .headline.unknown {{ background:var(--grey-bg); color:var(--grey); }}
 table {{ width:100%; border-collapse:collapse; }}
 th, td {{ text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }}
-td:nth-child(2) {{ word-break:break-word; }}
+td:nth-child(2) {{ min-width:8em; overflow-wrap:anywhere; }}
 .badge {{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:.85rem; white-space:nowrap; }}
 .violation .badge {{ background:var(--red-bg); color:var(--red); }}
 .warning .badge {{ background:var(--yellow-bg); color:var(--yellow); }}

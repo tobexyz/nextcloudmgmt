@@ -26,6 +26,7 @@ The toolkit implements a permission structure that:
 | `save_serverinfo.py` | Daily cron job — fetches Nextcloud serverinfo API and stores JSON to WebDAV | ✅ Active |
 | `collectives_backup.py` | Backs up WG collectives (wikis) to prevent data loss | ✅ Active |
 | `nextcloud-tool` / `nextcloud-tool.bat` | Guided menu for everyday use, no command line knowledge needed (English/German) | 🧪 New |
+| `nextcloud-web` / `nextcloud-web.bat` | The same as a local web page in the browser, with a table for folder rights | 🧪 New |
 | `prepare.sh` | Environment setup script for dependencies | ✅ Active |
 
 ## Technology Stack
@@ -65,6 +66,25 @@ For people who do not work with command lines every day. Everything below
    Before anything is changed in Nextcloud, the tool lists in plain words what
    it will do and asks for confirmation. Reports open in the web browser; the
    rights check also gets a readable page with problems first.
+
+### The same in the browser
+
+`./nextcloud-web` (Windows: double-click `nextcloud-web.bat`) opens the tool as
+a web page in your browser instead of the terminal menu. It offers the same
+actions with forms and buttons, plus a table to change folder rights: one row
+per folder, one column per group, and in each cell "read", "edit", "no access"
+or "–" (as in the folder above). Saving only changes the rights file;
+"Apply in Nextcloud" then sets the rights. Script output is shown under
+"Details", the result in plain words above it.
+
+The page is only reachable from your own computer (127.0.0.1). The start link
+contains a secret that is kept in a cookie, and every form carries it, so
+other web sites cannot use the tool. Keep the start window open while you use
+the page; "Quit" on the page ends it. Only one task runs at a time. The normal
+password asked when creating a working group is passed to the script through a
+pipe and never stored.
+
+### Where things are stored
 
 The answers are stored in `local/settings.yaml` (git-ignored, readable only by
 you). It replaces `.envrc` for the menu; when that file does not exist yet,
