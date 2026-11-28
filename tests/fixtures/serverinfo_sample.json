@@ -1,0 +1,16 @@
+{
+  "ocs": {
+    "meta": {"status": "ok", "statuscode": 200, "message": "OK"},
+    "data": {
+      "nextcloud": {
+        "system": {"version": "34.0.6.1", "freespace": 53687091200},
+        "storage": {"num_users": 12, "num_files": 3456, "num_storages": 15}
+      },
+      "server": {
+        "webserver": "Apache",
+        "database": {"type": "pgsql", "version": "15", "size": 268435456}
+      },
+      "activeUsers": {"last5minutes": 1, "last1hour": 2, "last24hours": 7}
+    }
+  }
+}

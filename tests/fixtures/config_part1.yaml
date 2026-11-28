@@ -1,0 +1,11 @@
+global_groups:
+  - all_users
+  - GroupA
+groupfolders:
+  - name: "GroupA"
+    folders:
+      - path: "01_GroupA_Public"
+        read: ["all_users"]
+        write: ["GroupA"]
+      - path: "02_GroupA_Private"
+        read: ["GroupA"]

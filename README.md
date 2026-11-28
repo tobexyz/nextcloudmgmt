@@ -82,18 +82,38 @@ A Docker-based test environment is available in `test-setup/`:
 
 ```bash
 cd test-setup
-docker-compose up -d
+./setup.sh
 ```
 
 The test environment includes:
-- Nextcloud 33.0.2.2
-- Pre-configured anchor user and groups
+- Nextcloud 34.0.6 (pinned in `docker-compose.yml`; override with `NEXTCLOUD_IMAGE=nextcloud:<tag>`)
+- Pre-configured anchor user, anchor group and test users
 - Sample configuration files
 
 To reset the test environment:
 ```bash
-docker-compose down -v
+docker compose down -v
 ```
+
+## Tests and CI
+
+Unit tests cover the logic that needs no server: YAML loading/merging,
+`build_expected_state`, `diff_states` and the serverinfo parsing of the usage report.
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+`test-setup/run-integration-test.sh` runs an end-to-end test against the docker
+test instance: it starts Nextcloud, creates a working group with
+`setup_working_group.py`, runs `check_compliance.py`, then injects a known
+violation (admin group back on the group folder) and asserts it is reported.
+It needs Docker and internet access to the Nextcloud app store.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs both on every push to `main`
+and on pull requests. Compliance reports of the integration run are attached
+as a build artifact and shown in the job summary. Only test data is used.
 
 ## Working Group Infrastructure
 

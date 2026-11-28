@@ -690,6 +690,8 @@ if __name__ == "__main__":
             print(f"\n✨ Success! Group '{group_name}' is technically ready.")
         else:
             print(f"\n💥 Setup failed.")
+            sys.exit(1)
 
     else:
         print("Abort: No group name provided.")
+        sys.exit(1)

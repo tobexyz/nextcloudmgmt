@@ -9,16 +9,21 @@ This document describes how to set up a local Nextcloud test environment using D
 
 ## Quick Start
 
-1. **Start the test environment:**
+1. **Start the test environment and run the setup script:**
    ```bash
    cd test-setup
-   docker-compose up -d
-   ```
-
-2. **Run the setup script:**
-   ```bash
    ./setup.sh
    ```
+   This starts the containers (Nextcloud version pinned in `docker-compose.yml`,
+   override with `NEXTCLOUD_IMAGE=nextcloud:<tag>`), enables the apps and creates
+   the anchor user, anchor group and test users.
+
+2. **Optional: run the end-to-end test:**
+   ```bash
+   ./run-integration-test.sh
+   ```
+   Creates a working group, runs the compliance check and verifies that an
+   injected violation is detected. Reports land in `integration-reports/`.
 
 3. **Load test environment variables:**
    ```bash

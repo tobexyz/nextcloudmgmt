@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   nextcloud:
-    image: nextcloud:latest
+    image: ${NEXTCLOUD_IMAGE:-nextcloud:34.0.6-apache}
     container_name: nextcloud-test
     ports:
       - "8080:80"
