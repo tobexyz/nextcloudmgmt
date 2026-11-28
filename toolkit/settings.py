@@ -142,6 +142,7 @@ def script_env(values, base=None):
         if f.env and values.get(f.key) not in (None, ""):
             env[f.env] = str(values[f.key])
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"  # emoji output must not fail on Windows pipes
     return env
 
 

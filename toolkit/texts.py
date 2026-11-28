@@ -561,3 +561,17 @@ TEXTS["de"].update({
     "report_upload_label": "Bericht auch in Nextcloud speichern",
     "settings_saved_short": "Einstellungen gespeichert.",
 })
+
+# Texts used only by the desktop app (toolkit/desktop.py)
+TEXTS["en"].update({
+    "desk_quit_running": "A task is still running. If you quit now, it is stopped. Quit anyway?",
+    "desk_select_file": "Choose a rights file in the list.",
+    "desk_new_file_title": "New rights file",
+    "desk_no_tk": "The window version needs Tkinter. On Linux install it with: sudo apt install python3-tk",
+})
+TEXTS["de"].update({
+    "desk_quit_running": "Eine Aufgabe läuft noch. Wenn Sie jetzt beenden, wird sie abgebrochen. Trotzdem beenden?",
+    "desk_select_file": "Wählen Sie eine Rechte-Datei in der Liste.",
+    "desk_new_file_title": "Neue Rechte-Datei",
+    "desk_no_tk": "Die Fenster-Version braucht Tkinter. Unter Linux installieren mit: sudo apt install python3-tk",
+})

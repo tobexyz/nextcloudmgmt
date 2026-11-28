@@ -9,14 +9,13 @@ import json
 import secrets
 import shutil
 import threading
-import time
 import webbrowser
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import connection, plain, rights
+from . import actions, connection, plain, rights
 from . import settings as st
 from .jobs import JobManager
 from .texts import Translator
@@ -213,18 +212,8 @@ class App:
         return self.page(t("create_heading"), body)
 
     def create_run(self, form):
-        t = self.t
-        name = form.get("name", "").strip()
-        if plain.check_group_name(name):
-            return None
-        title = f'{t("create_heading")}: {name}'
-
-        def done(job, code):
-            return ("ok", t("create_done", name=name), None) if code == 0 else ("fail", t("create_failed"), None)
-
-        return self.jobs.start(title, "setup_working_group.py", [name], self.values, done,
-                               stdin_text=form.get("password", "") + "\n",
-                               extra_env={"NC_CONFIRM_PASSWORD_STDIN": "1"})
+        return actions.create_group(self.jobs, self.values, self.t, form.get("name", "").strip(),
+                                    form.get("password", ""))
 
     # rights files
 
@@ -360,16 +349,8 @@ class App:
         return self.page(t("rights_apply_title", file=path.name), body)
 
     def rights_apply(self, form):
-        t = self.t
         path = self.rights_file(form.get("file", ""))
-        if path is None:
-            return None
-
-        def done(job, code):
-            return ("ok", t("rights_done"), None) if code == 0 else ("fail", t("rights_failed"), None)
-
-        return self.jobs.start(t("rights_apply_title", file=path.name), "setup_folder_permissions.py", [path],
-                               self.values, done)
+        return None if path is None else actions.apply_rights(self.jobs, self.values, self.t, path)
 
     # compliance check
 
@@ -387,29 +368,7 @@ class App:
         return self.page(t("check_heading"), body)
 
     def check_run(self):
-        t = self.t
-        files = plain.rights_files(self.values)
-        if not files:
-            return None
-        started = time.time() - 1
-
-        def done(job, code):
-            report = plain.latest_report("compliance_check_*.json", since=started)
-            if code not in (0, 1, 2) or report is None:
-                return ("fail", t("check_failed"), None)
-            findings = plain.load_findings(report)
-            page = report.with_suffix(".html")
-            page.write_text(plain.findings_html(findings, files, t), encoding="utf-8")
-            violations, warnings, unverified = plain.count(findings)
-            if not findings:
-                return ("ok", t("check_all_good"), f"/report-file/{page.name}")
-            text = t("check_problems", violations=violations, warnings=warnings)
-            if unverified:
-                text += " " + t("check_unverified", count=unverified)
-            return ("fail" if violations else "warn", text, f"/report-file/{page.name}")
-
-        return self.jobs.start(t("check_heading"), "check_compliance.py",
-                               ["--config-dir", st.rules_dir(self.values)], self.values, done)
+        return actions.check_rights(self.jobs, self.values, self.t)
 
     # reports
 
@@ -428,28 +387,10 @@ class App:
         return self.page(t("menu_group_report").split(":")[0], body)
 
     def group_report_run(self, form):
-        t = self.t
-        started = time.time() - 1
-        args = ["--upload"] if form.get("upload") and self.values.get("stats_folder") else []
-
-        def done(job, code):
-            report = plain.latest_report("group_report_*.html", since=started)
-            if code != 0 or report is None:
-                return ("fail", t("group_report_failed"), None)
-            return ("ok", t("file_saved", path=report), f"/report-file/{report.name}")
-
-        return self.jobs.start(t("group_report_heading"), "generate_group_report.py", args, self.values, done)
+        return actions.group_report(self.jobs, self.values, self.t, upload=bool(form.get("upload")))
 
     def usage_report_run(self):
-        t = self.t
-        folder = self.values.get("stats_folder", "")
-        parent = "/".join(folder.rstrip("/").split("/")[:-1])
-        url = f"{self.values['server_url']}/apps/files/?dir=/{quote(parent)}"
-
-        def done(job, code):
-            return ("ok", t("usage_done", url=url), url) if code == 0 else ("fail", t("usage_failed", folder=folder), None)
-
-        return self.jobs.start(t("usage_heading"), "generate_usage_report.py", [], self.values, done)
+        return actions.usage_report(self.jobs, self.values, self.t)
 
     # backup
 
@@ -464,13 +405,7 @@ class App:
         return self.page(t("backup_heading"), body)
 
     def backup_run(self):
-        t = self.t
-        target = self.values.get("backup_folder")
-
-        def done(job, code):
-            return ("ok", t("backup_done", target=target), None) if code == 0 else ("fail", t("backup_failed"), None)
-
-        return self.jobs.start(t("backup_heading"), "collectives_backup.py", [], self.values, done)
+        return actions.backup(self.jobs, self.values, self.t)
 
     # jobs
 
@@ -481,6 +416,8 @@ class App:
             level, text, link = job.result or (("ok", t("web_finished_ok"), None) if job.code == 0
                                                else ("fail", t("web_finished_fail"), None))
             result_html = self.notice(level, text)
+            if isinstance(link, Path):
+                link = f"/report-file/{link.name}"
             if link:
                 label = t("check_result_link") if "compliance" in link else t("report_open")
                 result_html += f'<p><a class="button primary" href="{esc(link)}" target="_blank" rel="noopener">{esc(label)}</a></p>'

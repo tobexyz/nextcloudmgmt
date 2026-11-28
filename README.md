@@ -27,6 +27,7 @@ The toolkit implements a permission structure that:
 | `collectives_backup.py` | Backs up WG collectives (wikis) to prevent data loss | ✅ Active |
 | `nextcloud-tool` / `nextcloud-tool.bat` | Guided menu for everyday use, no command line knowledge needed (English/German) | 🧪 New |
 | `nextcloud-web` / `nextcloud-web.bat` | The same as a local web page in the browser, with a table for folder rights | 🧪 New |
+| `nextcloud-desktop` / `.bat` / `.command` | The same as a desktop window (Tkinter) | 🧪 New |
 | `prepare.sh` | Environment setup script for dependencies | ✅ Active |
 
 ## Technology Stack
@@ -83,6 +84,19 @@ other web sites cannot use the tool. Keep the start window open while you use
 the page; "Quit" on the page ends it. Only one task runs at a time. The normal
 password asked when creating a working group is passed to the script through a
 pipe and never stored.
+
+### The same as a desktop window
+
+`./nextcloud-desktop` opens the tool in a normal program window. On Windows
+double-click `nextcloud-desktop.bat`, on macOS `nextcloud-desktop.command`.
+It has the same actions as the web page, including the rights table, and
+needs no browser. Script output appears under "Details", the result in plain
+words above it.
+
+The window uses Tkinter, which comes with Python on Windows and with the
+python.org installer on macOS. On Linux install it once with
+`sudo apt install python3-tk` (Debian/Ubuntu) or the matching package of your
+distribution; Homebrew Python on macOS needs `brew install python-tk`.
 
 ### Where things are stored
 
