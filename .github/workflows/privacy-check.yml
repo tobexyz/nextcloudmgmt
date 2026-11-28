@@ -1,0 +1,31 @@
+name: Privacy check
+
+# Fails when instance-specific names (from the BLOCKED_TERMS secret) or
+# real-looking app passwords appear in files, file names or commit messages.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  blocked-terms:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan for instance-specific names
+        env:
+          # Repository secret, one term per line. Not available to PRs from
+          # forks; the generic checks still run there.
+          BLOCKED_TERMS: ${{ secrets.BLOCKED_TERMS }}
+        run: |
+          range=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          elif [ -n "${{ github.event.before }}" ] && ! echo "${{ github.event.before }}" | grep -q '^0*$'; then
+            range="${{ github.event.before }}..${{ github.sha }}"
+          fi
+          python3 scripts/check_private_terms.py ${range:+--commits "$range"}

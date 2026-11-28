@@ -2,6 +2,9 @@
 .kiroignore
 .opencode/
 reports/
+# Instance-specific data (real configs, stats, reports, denylist). Never commit.
+local/*
+!local/README.md
 temp_collectives
 *.orig
 test.py

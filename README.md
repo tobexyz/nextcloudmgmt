@@ -208,13 +208,13 @@ Same format as `setup_folder_permissions.py`. Supports a `group` override for ca
 
 ```yaml
 groupfolders:
-  - name: "Infrastruktur"
-    group: "BUNDLVHH-IT"  # optional: actual group ID if renamed
+  - name: "GroupA"
+    group: "GroupA-ID"  # optional: actual group ID if renamed
     folders:
-      - path: "01_Infra_Public"
+      - path: "01_GroupA_Public"
         block: []
         read: ["all_users"]
-        write: ["BUNDLVHH-IT"]
+        write: ["GroupA-ID"]
 ```
 
 ### Usage
@@ -224,10 +224,10 @@ groupfolders:
 python3 check_compliance.py permissions.yaml
 
 # Check against multiple config files
-python3 check_compliance.py configs/*.yaml
+python3 check_compliance.py local/configs/*.yaml
 
 # Check against a directory of configs
-python3 check_compliance.py --config-dir configs/
+python3 check_compliance.py --config-dir local/configs/
 
 # Preview expected state without contacting the server
 python3 check_compliance.py --dry-run permissions.yaml
@@ -257,7 +257,7 @@ Add to cron for continuous least-privilege enforcement:
 
 ```bash
 # Daily compliance check at 7:00 AM
-0 7 * * * cd /path/to/project && source venv/bin/activate && python3 check_compliance.py configs/*.yaml --upload
+0 7 * * * cd /path/to/project && source venv/bin/activate && python3 check_compliance.py local/configs/*.yaml --upload
 ```
 
 ## Usage Statistics Dashboard
@@ -298,6 +298,29 @@ The report is uploaded as `usage_report.html` to the parent folder of `NC_STATS_
 ### Environment Variables
 
 Both scripts use the same env vars: `NC_URL`, `NC_ANCHOR_USER`, `NC_ANCHOR_APP_PW`, `NC_STATS_DIR`.
+
+## Keeping instance data out of this repo
+
+This repository is public. Real group names, domains, host names, configs,
+stats and reports of a concrete Nextcloud instance must never be committed.
+
+- Put real files into `local/` (git-ignored, see `local/README.md`), e.g.
+  `local/configs/*.yaml`. Use the neutral `GroupA`/`GroupB` examples from
+  `test-setup/` for anything you commit.
+- `scripts/check_private_terms.py` fails if a blocked term appears in a
+  tracked file, a file name or a commit message, or if something looks like a
+  real app password. It also fails on e-mail addresses in files or commit
+  messages that are not no-reply/example addresses, and on commits whose
+  author or committer e-mail is not a no-reply address (use your
+  `…@users.noreply.github.com` address). The terms themselves are never stored in the repo:
+  - CI reads them from the repository secret `BLOCKED_TERMS` (one per line),
+    see `.github/workflows/privacy-check.yml`.
+  - Locally they are read from `local/blocked-terms.txt`.
+- Optional pre-commit hook:
+  ```bash
+  printf '#!/bin/sh\nexec python3 scripts/check_private_terms.py --staged\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  ```
 
 ## Documentation
 
