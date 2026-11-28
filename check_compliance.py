@@ -2,7 +2,7 @@
 """
 Nextcloud Rights Compliance Checker
 
-Checks group folder, calendar, and collective configurations against expected state.
+Checks group folder, calendar, collective and Talk room configurations against expected state.
 """
 
 import argparse
@@ -32,6 +32,13 @@ NC_PUB_FOLDER_PREFIX = os.getenv("NC_PUB_FOLDER_PREFIX", "01")
 NC_PRIV_FOLDER_PREFIX = os.getenv("NC_PRIV_FOLDER_PREFIX", "02")
 NC_STATS_DIR = os.getenv("NC_STATS_DIR")
 
+# Talk (spreed) constants, see setup_working_group.create_talk_room()
+TALK_ROOM_TYPE_GROUP = 2      # 1=one-to-one, 2=group, 3=public (link), 4=changelog
+TALK_ROOM_TYPE_PUBLIC = 3
+TALK_LISTABLE_USERS = 1       # 0=participants only, 1=registered users, 2=everyone incl. guests
+TALK_ROOM_TYPES = {1: "one-to-one", 2: "group", 3: "public", 4: "changelog", 5: "former one-to-one", 6: "note-to-self"}
+TALK_LISTABLE = {0: "participants only", 1: "registered users", 2: "everyone incl. guests"}
+
 
 def load_config_files(file_paths):
     """Load and merge multiple YAML config files."""
@@ -55,6 +62,10 @@ def load_config_files(file_paths):
                 name = gf["name"]
                 if name not in seen_folders:
                     seen_folders[name] = {"name": name, "folders": []}
+                # Keep per-folder overrides such as "group" and "talk_room"
+                for key, value in gf.items():
+                    if key not in ("name", "folders"):
+                        seen_folders[name][key] = value
                 # Build folder lookup for merging
                 folder_map = {f["path"]: f for f in seen_folders[name]["folders"]}
                 for folder in gf.get("folders", []):
@@ -74,12 +85,23 @@ def glob_configs(dir_path):
     return sorted(files)
 
 
+def expected_talk_room(room_name, wg_group):
+    """Implicit WG model for Talk: group room, listable for registered users, WG group as participant."""
+    return {
+        "name": room_name,
+        "type": TALK_ROOM_TYPE_GROUP,
+        "listable": TALK_LISTABLE_USERS,
+        "groups": [wg_group],
+    }
+
+
 def build_expected_state(config):
     """Build expected state from config using implicit WG model rules."""
     expected = {
         "group_folders": {},
         "calendars": {},
-        "collectives": {}
+        "collectives": {},
+        "talk_rooms": {}
     }
 
     for gf in config.get("groupfolders", []):
@@ -111,12 +133,9 @@ def build_expected_state(config):
                 {"group": NC_ALL_MEMBERS_GROUP, "level": 1}
             ]
         }
-        expected["collectives"][group_name] = {
-            "members": [
-                {"group": group_name, "level": 4},
-                {"group": NC_ALL_MEMBERS_GROUP, "level": 1}
-            ]
-        }
+
+        # Talk room (created by setup_working_group.py with the group name as room name)
+        expected["talk_rooms"][group_name] = expected_talk_room(gf.get("talk_room", group_name), wg_group)
 
         # Process each subfolder
         for folder in folders:
@@ -336,6 +355,7 @@ def enrich_expected_from_server(expected):
                 {"group": NC_ALL_MEMBERS_GROUP, "level": 1}
             ]
         }
+        expected.setdefault("talk_rooms", {})[name] = expected_talk_room(name, name)
 
     return expected
 
@@ -345,7 +365,8 @@ def fetch_actual_state(expected):
     actual = {
         "group_folders": {},
         "calendars": {},
-        "collectives": {}
+        "collectives": {},
+        "talk_rooms": {}
     }
 
     auth = HTTPBasicAuth(NC_ANCHOR_USER, NC_ANCHOR_APP_PW)
@@ -562,7 +583,127 @@ def fetch_actual_state(expected):
 
         actual["collectives"][matched_group] = {"members": members}
 
+    # 4. Fetch Talk rooms
+    actual["talk_rooms"] = fetch_talk_rooms(expected.get("talk_rooms", {}))
+
     return actual
+
+
+def fetch_talk_rooms(expected_rooms):
+    """Fetch Talk rooms visible to the anchor user and their group participants.
+
+    Returns None if Talk is unavailable (app disabled or API error), so the
+    diff can skip Talk checks instead of reporting every room as missing.
+    Only rooms the anchor user takes part in are returned by the API. Rooms
+    created by setup_working_group.py are owned by the anchor user.
+    """
+    print("Fetching Talk rooms...")
+    rooms_data = ocs_get("/apps/spreed/api/v4/room")
+    if not rooms_data or "ocs" not in rooms_data:
+        print("  Talk not available, skipping Talk checks")
+        return None
+
+    rooms = rooms_data["ocs"].get("data") or []
+    by_name = {}
+    for room in rooms:
+        name = room.get("name") or room.get("displayName") or ""
+        by_name.setdefault(name, []).append(room)
+
+    result = {}
+    for expected_name, exp_room in expected_rooms.items():
+        candidates = by_name.get(exp_room["name"], [])
+        if not candidates:
+            continue
+        if len(candidates) > 1:
+            print(f"  Warning: {len(candidates)} Talk rooms named '{exp_room['name']}', checking the first")
+        room = candidates[0]
+        token = room.get("token")
+        print(f"  Fetching Talk participants: {exp_room['name']}...")
+        time.sleep(0.1)
+
+        groups = []
+        participants = ocs_get(f"/apps/spreed/api/v4/room/{token}/participants")
+        if participants and "ocs" in participants:
+            for p in participants["ocs"].get("data") or []:
+                if p.get("actorType") == "groups":
+                    groups.append({"group": p.get("actorId"), "participant_type": p.get("participantType")})
+
+        result[expected_name] = {
+            "token": token,
+            "name": exp_room["name"],
+            "type": room.get("type"),
+            "listable": room.get("listable"),
+            "has_password": bool(room.get("hasPassword")),
+            "last_activity": room.get("lastActivity"),
+            "groups": groups,
+            "duplicates": len(candidates) - 1,
+        }
+    return result
+
+
+def diff_talk_rooms(expected_rooms, actual_rooms):
+    """Compare expected vs actual Talk rooms and return findings."""
+    findings = []
+    if actual_rooms is None:
+        return findings  # Talk unavailable, skip like collectives
+
+    def finding(room, component, group, exp, act, status, severity):
+        return {
+            "category": "talk",
+            "resource": room,
+            "component": component,
+            "path": "",
+            "group": group,
+            "expected": exp,
+            "actual": act,
+            "status": status,
+            "severity": severity,
+        }
+
+    for room_key, exp in expected_rooms.items():
+        act = actual_rooms.get(room_key)
+        if not act:
+            findings.append(finding(room_key, "talk_room", "-", f"room '{exp['name']}' exists",
+                                    "not found", "MISSING", "warning"))
+            continue
+
+        if act.get("duplicates"):
+            findings.append(finding(room_key, "talk_room", "-", "exactly one room",
+                                    f"{act['duplicates'] + 1} rooms with this name", "EXCESS", "warning"))
+
+        # Room type: a public (link) room is reachable without an account
+        act_type = act.get("type")
+        if act_type != exp["type"]:
+            if act_type == TALK_ROOM_TYPE_PUBLIC:
+                severity = "warning" if act.get("has_password") else "violation"
+                actual_txt = "public link" + (" (password)" if act.get("has_password") else " (no password)")
+            else:
+                severity = "warning"
+                actual_txt = TALK_ROOM_TYPES.get(act_type, str(act_type))
+            findings.append(finding(room_key, "talk_room", "type", TALK_ROOM_TYPES.get(exp["type"]),
+                                    actual_txt, "DRIFT", severity))
+
+        # Listable scope: wider than expected is a violation, narrower a warning
+        act_listable = act.get("listable")
+        if act_listable != exp["listable"]:
+            wider = act_listable is not None and act_listable > exp["listable"]
+            findings.append(finding(room_key, "talk_room", "listable",
+                                    TALK_LISTABLE.get(exp["listable"]),
+                                    TALK_LISTABLE.get(act_listable, str(act_listable)),
+                                    "DRIFT", "violation" if wider else "warning"))
+
+        # Group participants
+        act_groups = {g["group"]: g for g in act.get("groups", [])}
+        for group in exp["groups"]:
+            if group not in act_groups:
+                findings.append(finding(room_key, "talk_participant", group, "group is participant",
+                                        "not found", "MISSING", "warning"))
+        for group, g in act_groups.items():
+            if group not in exp["groups"]:
+                findings.append(finding(room_key, "talk_participant", group, "absent",
+                                        f"participantType={g.get('participant_type')}", "EXCESS", "warning"))
+
+    return findings
 
 
 def diff_states(expected, actual):
@@ -572,7 +713,7 @@ def diff_states(expected, actual):
     unverified = unverified_findings(actual or {})
 
     # Handle server unreachable case
-    if not actual or not actual.get("group_folders") and not actual.get("calendars") and not actual.get("collectives"):
+    if not actual or not actual.get("group_folders") and not actual.get("calendars") and not actual.get("collectives") and not actual.get("talk_rooms"):
         return unverified + [{
             "category": "error",
             "resource": "server",
@@ -1037,6 +1178,9 @@ def diff_states(expected, actual):
                         "severity": "warning"
                     })
 
+    # Talk rooms (skip if app is disabled/unavailable)
+    findings.extend(diff_talk_rooms(expected.get("talk_rooms", {}), actual.get("talk_rooms")))
+
     return findings + unverified
 
 
@@ -1226,6 +1370,14 @@ def generate_report(findings, configs_used):
             lines.append(f"### Collective: {res}")
             lines.append(f"| Group | Expected Level | Actual Level | Status | Severity |")
             lines.append(f"|-------|---------------|-------------|--------|----------|")
+            for f in group_finds:
+                lines.append(f"| {f['group']} | {f['expected']} | {f['actual']} | {f['status']} | {f['severity']} |")
+            lines.append("")
+
+        elif cat == "talk":
+            lines.append(f"### Talk Room: {res}")
+            lines.append(f"| Setting / Group | Expected | Actual | Status | Severity |")
+            lines.append(f"|-----------------|----------|--------|--------|----------|")
             for f in group_finds:
                 lines.append(f"| {f['group']} | {f['expected']} | {f['actual']} | {f['status']} | {f['severity']} |")
             lines.append("")

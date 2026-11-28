@@ -17,7 +17,7 @@ def _acl(sub):
 
 
 def test_empty_config():
-    assert cc.build_expected_state({}) == {"group_folders": {}, "calendars": {}, "collectives": {}}
+    assert cc.build_expected_state({}) == {"group_folders": {}, "calendars": {}, "collectives": {}, "talk_rooms": {}}
 
 
 def test_group_folder_defaults():
@@ -96,10 +96,6 @@ def test_group_override_used_for_membership_acl_and_calendar():
     assert state["calendars"]["Folder"]["shares"][0]["group"] == "RealGroup"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "build_expected_state sets the collective members twice; the second block uses "
-    "the folder name instead of the 'group' override. Remove this marker once fixed."
-))
 def test_group_override_used_for_collective():
     state = cc.build_expected_state(_config([], name="Folder", group="RealGroup"))
     assert state["collectives"]["Folder"]["members"][0]["group"] == "RealGroup"

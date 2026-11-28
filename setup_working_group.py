@@ -401,7 +401,7 @@ def create_and_share_calendar(calendar_name, share_with_group):
         print(f"⚠️ Calendar info: {e} (It might already exist)")
         return False
     
-    if not share_calendar_with_group(cal_id, group_name, True):
+    if not share_calendar_with_group(cal_id, share_with_group, True):
         return False
     if not share_calendar_with_group(cal_id, ALL_MEMBERS_GROUP, False):
         return False
