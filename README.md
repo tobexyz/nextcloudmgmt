@@ -40,7 +40,7 @@ Run `./prepare.sh` to set up the virtual environment.
 
 ### 2. Configuration
 
-Copy `.envrc.example` to `.envrc` and configure:
+Copy `envrc.example` to `.envrc` and configure:
 - `NC_URL` - Nextcloud server URL
 - `NC_ANCHOR_USER` - Technical admin user
 - `NC_ANCHOR_APP_PW` - App password for the anchor user
@@ -52,6 +52,8 @@ Copy `.envrc.example` to `.envrc` and configure:
 - `NC_SUBFOLDERS` - Comma-separated list of subfolders
 - `NC_PUB_FOLDER_PREFIX` - Prefix for public folders (default: "01")
 - `NC_PRIV_FOLDER_PREFIX` - Prefix for private folders (default: "02")
+- `NC_COLLECTIVES_FOLDER`, `NC_COLLECTIVES_BACKUP_FOLDER`, `NC_COLLECTIVES_BACKUP_COUNT` - Collectives backup source, target and number of backups to keep
+- `NC_STATS_DIR` - Folder for serverinfo snapshots used by the reports
 
 ### 3. Running Scripts
 
