@@ -22,6 +22,7 @@ The toolkit implements a permission structure that:
 | `setup_folder_permissions.py` | Sets detailed ACL permissions on subfolders via WebDAV | ✅ Active |
 | `check_compliance.py` | Config-driven rights compliance checker — least-privilege enforcement | ✅ Active |
 | `generate_usage_report.py` | Generates HTML usage dashboard from daily serverinfo statistics | ✅ Active |
+| `generate_group_report.py` | Per-group report: members, storage vs. quota, last activity, inactive groups | 🧪 New |
 | `save_serverinfo.py` | Daily cron job — fetches Nextcloud serverinfo API and stores JSON to WebDAV | ✅ Active |
 | `collectives_backup.py` | Backs up WG collectives (wikis) to prevent data loss | ✅ Active |
 | `prepare.sh` | Environment setup script for dependencies | ✅ Active |
@@ -201,6 +202,7 @@ The script automatically discovers **all group folders** on the server and check
 | Public Links | No password → violation; no expiry → warning |
 | Calendar Shares | WG group writable; all_users read-only |
 | Collective Membership | Skipped gracefully if app is disabled |
+| Talk Rooms | Room exists once; group room (public link without password → violation); listable for registered users only (guests → violation); WG group is participant; extra groups flagged. Skipped if Talk is disabled |
 
 ### YAML Config Format
 
@@ -208,13 +210,14 @@ Same format as `setup_folder_permissions.py`. Supports a `group` override for ca
 
 ```yaml
 groupfolders:
-  - name: "Infrastruktur"
-    group: "BUNDLVHH-IT"  # optional: actual group ID if renamed
+  - name: "FolderA"
+    group: "GroupA"       # optional: actual group ID if renamed
+    talk_room: "GroupA"   # optional: Talk room name if it differs from the folder name
     folders:
-      - path: "01_Infra_Public"
+      - path: "01_FolderA_Public"
         block: []
         read: ["all_users"]
-        write: ["BUNDLVHH-IT"]
+        write: ["GroupA"]
 ```
 
 ### Usage
@@ -298,6 +301,49 @@ The report is uploaded as `usage_report.html` to the parent folder of `NC_STATS_
 ### Environment Variables
 
 Both scripts use the same env vars: `NC_URL`, `NC_ANCHOR_USER`, `NC_ANCHOR_APP_PW`, `NC_STATS_DIR`.
+
+## Per-Group Report
+
+`generate_group_report.py` gives one row per group folder (working group):
+
+| Column | Source |
+|--------|--------|
+| Members (active / total) | `cloud/groups/<group>/users/details`, active = logged in within the threshold |
+| Storage used / quota | group folder `size` and `quota` from the groupfolders API |
+| Last file change | `getlastmodified` of the group folder root (changes propagate upwards) |
+| Last Talk message | `lastActivity` of the Talk room with the same name |
+| Status | **inactive** if there was no file change and no Talk message within the threshold, the group has no members, or no member logged in within the threshold |
+
+The anchor user needs admin rights to read group members.
+
+```bash
+# Local report in reports/ (HTML + JSON)
+python3 generate_group_report.py
+
+# Also store a snapshot in NC_STATS_DIR and upload group_report.html next to usage_report.html
+python3 generate_group_report.py --upload
+
+# Change the inactivity threshold (default: NC_INACTIVE_DAYS or 90)
+python3 generate_group_report.py --inactive-days 60
+```
+
+With `--upload` every run stores `group_stats_YYYY-MM-DD_HH-MM-SS.json` in `NC_STATS_DIR`, like `save_serverinfo.py`, and the report draws the storage growth per group from all stored snapshots.
+
+**Privacy:** snapshots and the default report contain counts only. `--list-inactive-members` adds the IDs of members without a recent login to the report (not to the snapshot); only use it where your data protection rules allow it.
+
+```bash
+# Weekly group report, Monday 6:10 AM
+10 6 * * 1 cd /path/to/project && source venv/bin/activate && python3 generate_group_report.py --upload
+```
+
+## Tests
+
+Offline unit tests (no server needed):
+
+```bash
+pip install pytest
+python3 -m pytest tests
+```
 
 ## Documentation
 
