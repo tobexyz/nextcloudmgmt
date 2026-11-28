@@ -1,0 +1,16 @@
+global_groups:
+  - GroupB
+groupfolders:
+  - name: "GroupA"
+    folders:
+      # overrides the definition from config_part1.yaml
+      - path: "02_GroupA_Private"
+        block: ["all_users"]
+        write: ["GroupA"]
+      - path: "02_GroupA_Archive"
+        read: ["GroupA"]
+  - name: "GroupB"
+    group: "GroupB_Members"
+    folders:
+      - path: "02_GroupB_Private"
+        write: ["GroupB_Lead"]

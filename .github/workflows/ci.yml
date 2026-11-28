@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run pytest
+        run: pytest -v
+
+  integration:
+    name: Integration (Nextcloud ${{ matrix.nextcloud }})
+    runs-on: ubuntu-24.04
+    needs: unit-tests
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pinned image; bump deliberately when adopting a new Nextcloud release.
+        nextcloud: ["34.0.6-apache"]
+    env:
+      NEXTCLOUD_IMAGE: nextcloud:${{ matrix.nextcloud }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run integration test
+        env:
+          PYTHON: python
+        run: test-setup/run-integration-test.sh
+      - name: Write job summary
+        if: always()
+        run: |
+          for kind in baseline violation; do
+            md=$(ls test-setup/integration-reports/$kind/reports/*.md 2>/dev/null | tail -1 || true)
+            if [ -n "$md" ]; then
+              echo "## Compliance report: $kind" >> "$GITHUB_STEP_SUMMARY"
+              cat "$md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Upload compliance reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compliance-reports-${{ matrix.nextcloud }}
+          path: test-setup/integration-reports/
+          if-no-files-found: ignore
+      - name: Nextcloud logs on failure
+        if: failure()
+        working-directory: test-setup
+        run: |
+          docker compose logs --tail=200 nextcloud || true
+          docker exec nextcloud-test tail -n 100 /var/www/html/data/nextcloud.log || true
+      - name: Stop test environment
+        if: always()
+        working-directory: test-setup
+        run: docker compose down -v

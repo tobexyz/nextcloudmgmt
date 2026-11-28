@@ -49,6 +49,21 @@ def parse_timestamp(filename: str) -> str:
     return filename
 
 
+def parse_stats(data: dict) -> dict:
+    """Extract the report metrics from one serverinfo API response.
+
+    Raises KeyError/TypeError/ValueError if the payload is incomplete or malformed.
+    """
+    d = data["ocs"]["data"]
+    return {
+        "active_24h": int(d["activeUsers"]["last24hours"]),
+        "num_users": int(d["nextcloud"]["storage"]["num_users"]),
+        "num_files": int(d["nextcloud"]["storage"]["num_files"]),
+        "freespace_gb": round(int(d["nextcloud"]["system"]["freespace"]) / (1024**3), 2),
+        "db_size_gb": round(int(d["server"]["database"]["size"]) / (1024**3), 2),
+    }
+
+
 def generate_html(dates: list[str], active_24h: list[int], num_users: list[int],
                   num_files: list[int], freespace_gb: list[float], db_size_gb: list[float]) -> str:
     """Generate a self-contained HTML dashboard with Chart.js."""
@@ -162,16 +177,16 @@ def main() -> None:
 
     for href in hrefs:
         try:
-            data = download_file(href)
-            d = data["ocs"]["data"]
-            dates.append(parse_timestamp(href))
-            active_24h.append(int(d["activeUsers"]["last24hours"]))
-            num_users.append(int(d["nextcloud"]["storage"]["num_users"]))
-            num_files.append(int(d["nextcloud"]["storage"]["num_files"]))
-            freespace_gb.append(round(int(d["nextcloud"]["system"]["freespace"]) / (1024**3), 2))
-            db_size_gb.append(round(int(d["server"]["database"]["size"]) / (1024**3), 2))
-        except (KeyError, TypeError) as e:
+            point = parse_stats(download_file(href))
+        except (KeyError, TypeError, ValueError) as e:
             print(f"  Skipping {href}: {e}")
+            continue
+        dates.append(parse_timestamp(href))
+        active_24h.append(point["active_24h"])
+        num_users.append(point["num_users"])
+        num_files.append(point["num_files"])
+        freespace_gb.append(point["freespace_gb"])
+        db_size_gb.append(point["db_size_gb"])
 
     print(f"Parsed {len(dates)} data points. Generating report...")
     html = generate_html(dates, active_24h, num_users, num_files, freespace_gb, db_size_gb)
