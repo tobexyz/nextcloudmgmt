@@ -24,6 +24,38 @@ auth = HTTPBasicAuth(ANCHOR_USER, ANCHOR_APP_PW)
 ocs_headers = {"OCS-APIRequest": "true", "Accept": "application/json"}
 
 
+def ocs_status(resp):
+    """Return the OCS meta statuscode of a response, or None if there is none."""
+    try:
+        return resp.json().get("ocs", {}).get("meta", {}).get("statuscode")
+    except (ValueError, AttributeError):
+        return None
+
+
+def ocs_ok(resp):
+    """
+    True if an OCS call succeeded.
+    OCS v1 endpoints (ocs/v1.php and the /apps/groupfolders routes) answer
+    HTTP 200 even on errors; the real result is in ocs.meta.statuscode
+    (100 = ok for v1, 200 = ok for v2).
+    """
+    if resp.status_code != 200:
+        return False
+    code = ocs_status(resp)
+    return code is None or code in (100, 200)
+
+
+def ocs_error(resp):
+    """Short error description of a failed OCS call."""
+    try:
+        meta = resp.json().get("ocs", {}).get("meta", {})
+        if meta.get("statuscode") is not None:
+            return f"HTTP {resp.status_code}, OCS {meta.get('statuscode')}: {meta.get('message', '')}"
+    except (ValueError, AttributeError):
+        pass
+    return f"HTTP {resp.status_code}: {resp.text}"
+
+
 def sleep():
     time.sleep(SLEEP_TIME)
 
@@ -76,8 +108,8 @@ def ensure_group(group_name):
         auth=auth, headers=ocs_headers
     )
     
-    if resp.status_code != 200:
-        print(f"❌ Failed to list groups: {resp.text}")
+    if not ocs_ok(resp):
+        print(f"❌ Failed to list groups: {ocs_error(resp)}")
         return False
     
     groups = resp.json().get('ocs', {}).get('data', {}).get('groups', [])
@@ -92,18 +124,20 @@ def ensure_group(group_name):
         auth=auth, headers=ocs_headers, data={"groupid": group_name}
     )
     
-    if resp.status_code == 200:
+    if ocs_ok(resp):
         print(f"   ✅ Created group '{group_name}'")
         # Add anchor user to the group
         resp = requests.post(
             f"{NEXTCLOUD_URL}/ocs/v1.php/cloud/users/{ANCHOR_USER}/groups",
             auth=auth, headers=ocs_headers, data={"groupid": group_name}
         )
-        if resp.status_code == 200:
+        if ocs_ok(resp):
             print(f"   ✅ Added anchor_user to '{group_name}'")
+        else:
+            print(f"   ⚠️  Could not add anchor_user to '{group_name}': {ocs_error(resp)}")
         return True
     else:
-        print(f"   ❌ Failed to create group '{group_name}': {resp.text}")
+        print(f"   ❌ Failed to create group '{group_name}': {ocs_error(resp)}")
         return False
 
 
